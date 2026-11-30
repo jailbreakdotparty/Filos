@@ -51,9 +51,35 @@ struct FileBrowserView: View {
     @EnvironmentObject var mgr: FilosManager
     @State var item: FileItem
     
-    @State private var dirFiles: [FileItem] = []
-    @State private var unfilteredFiles: [FileItem] = []
+    @State private var files = [FileItem]()
+    private var unfilteredFiles: [FileItem] {
+        var sorted: [FileItem]
+        
+        switch chosenSort {
+        case .system:
+            sorted = files
+        case .name:
+            sorted = files.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case .date:
+            sorted = files.sorted { $0.modifiedDate > $1.modifiedDate }
+        case .type:
+            sorted = files.sorted { $0.type.sortOrder < $1.type.sortOrder }
+        case .size:
+            sorted = files.sorted { $0.size < $1.size }
+        }
+        sorted = filesAscend ? sorted : sorted.reversed()
+        sorted = sorted.sorted { a, b in
+            a.hidden && !b.hidden
+        }
+        return sorted
+    }
+    
     @State private var searchText = ""
+    private var dirFiles: [FileItem] {
+        guard !searchText.isEmpty else { return unfilteredFiles }
+        return unfilteredFiles.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
+    }
+    
     @AppStorage("chosenSort") var chosenSort: FileSortMode = .system
     @AppStorage("filesAscend") var filesAscend: Bool = true
     @AppStorage("listStyle") var listStyle = 1
@@ -138,7 +164,6 @@ struct FileBrowserView: View {
                             Label("Descending", systemImage: "chevron.down")
                         }
                     }
-                    .disabled(chosenSort == .system)
                 } label: {
                     Label("Sort", systemImage: "line.3.horizontal.decrease")
                         .labelStyle(.iconOnly)
@@ -247,11 +272,6 @@ struct FileBrowserView: View {
                             let path = generateNavPath(path: path ?? "")
                             
                             mgr.fmNavPath.append(URL(fileURLWithPath: path))
-                            /*
-                            if !path.isEmpty {
-                                mgr.push(URL(fileURLWithPath: path))
-                            }
-                             */
                         })
                     } label: {
                         Label("Go to Directory...", systemImage: "arrow.right.arrow.left")
@@ -312,19 +332,6 @@ struct FileBrowserView: View {
                 loadDirFiles()
             }
         }
-        .onChange(of: searchText) { newSearch in
-            if newSearch.isEmpty {
-                dirFiles = unfilteredFiles
-            } else {
-                dirFiles = unfilteredFiles.filter { $0.name.localizedCaseInsensitiveContains(newSearch) }
-            }
-        }
-        .onChange(of: chosenSort) { _ in
-            dirFiles = sortFiles(files: dirFiles)
-        }
-        .onChange(of: filesAscend) { _ in
-            dirFiles = sortFiles(files: dirFiles)
-        }
         .onChange(of: mgr.refreshFiles) { _ in
             DispatchQueue.global(qos: .userInitiated).async {
                 loadDirFiles()
@@ -341,11 +348,10 @@ struct FileBrowserView: View {
             let unsortedFiles = pathFiles.map { fileURL in
                 return getFileItem(at: fileURL)
             }
-            dirFiles = sortFiles(files: unsortedFiles)
-            unfilteredFiles = sortFiles(files: unsortedFiles)
-            if dirFiles.isEmpty {
+            if unsortedFiles.isEmpty {
                 currentState = .noFiles
             } else {
+                files = unsortedFiles
                 currentState = .loaded
             }
         } catch {
@@ -358,29 +364,6 @@ struct FileBrowserView: View {
                 currentState = .unknownError
             }
         }
-    }
-    
-    private func sortFiles(files: [FileItem]) -> [FileItem] {
-        var sortedFiles: [FileItem]
-        
-        switch chosenSort {
-        case .system:
-            sortedFiles = files
-        case .name:
-            sortedFiles = files.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        case .date:
-            sortedFiles = files.sorted { $0.modifiedDate > $1.modifiedDate }
-        case .type:
-            sortedFiles = files.sorted { $0.type.sortOrder < $1.type.sortOrder }
-        case .size:
-            sortedFiles = files.sorted { $0.size < $1.size }
-        }
-
-        sortedFiles = filesAscend ? sortedFiles : sortedFiles.reversed()
-        sortedFiles = sortedFiles.sorted { a, b in
-            a.hidden && !b.hidden
-        }
-        return sortedFiles
     }
     
     // MARK: handle import
